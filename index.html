@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Vinted Lager</title>
+  <meta name="description" content="Dein persönliches Vinted Lagerverwaltungssystem">
+  <meta name="theme-color" content="#1D9E75">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Vinted Lager">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" id="ati" href="icon.svg">
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    :root {
+      --primary: #1D9E75;
+      --primary-light: #E1F5EE;
+      --primary-dark: #085041;
+      --bg: #F4F6F8;
+      --surface: #FFFFFF;
+      --border: rgba(0,0,0,0.09);
+      --text: #111827;
+      --muted: #6B7280;
+      --r-md: 10px;
+      --r-lg: 14px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+      overscroll-behavior: none;
+    }
+    input, select, textarea {
+      font-family: inherit;
+      font-size: 15px;
+      width: 100%;
+      padding: 10px 13px;
+      border: 1.5px solid rgba(0,0,0,0.12);
+      border-radius: var(--r-md);
+      background: #fff;
+      color: var(--text);
+      outline: none;
+      transition: border-color 0.15s;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--primary); }
+    textarea { resize: vertical; }
+    button { font-family: inherit; cursor: pointer; }
+    button:active { opacity: 0.75; transform: scale(0.98); }
+    select {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%236B7280' stroke-width='1.5' fill='none'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 12px center;
+      padding-right: 36px;
+    }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect } = React;
+
+const STORAGE_KEY = 'vinted_items_v2';
+const API_KEY_KEY  = 'vinted_api_key';
+
+const CONDITIONS = [
+  { value: 'neu_mit_etikett',   label: 'Neu mit Etikett' },
+  { value: 'neu_ohne_etikett',  label: 'Neu ohne Etikett' },
+  { value: 'sehr_gut',          label: 'Sehr gut' },
+  { value: 'gut',               label: 'Gut' },
+  { value: 'befriedigend',      label: 'Befriedigend' },
+];
+const CATEGORIES = ['Damen','Herren','Kinder','Schuhe','Taschen & Accessoires','Sonstiges'];
+const STATUS = {
+  gelagert:  { label: 'Gelagert',  c: '#2563EB', bg: '#EBF4FD' },
+  gelistet:  { label: 'Gelistet',  c: '#D97706', bg: '#FEF3C7' },
+  verkauft:  { label: 'Verkauft',  c: '#059669', bg: '#D1FAE5' },
+  versendet: { label: 'Versendet', c: '#1D9E75', bg: '#CCFBEF' },
+};
+
+const s = {
+  card: { background:'#fff', border:'1px solid rgba(0,0,0,0.07)', borderRadius:14, marginBottom:9, overflow:'hidden' },
+  label: { fontSize:13, color:'#374151', display:'block', marginBottom:6, fontWeight:500 },
+  btn: (extra={}) => ({ padding:'10px 16px', border:'1.5px solid rgba(0,0,0,0.12)', borderRadius:10, background:'#fff', color:'#374151', fontSize:14, display:'inline-flex', alignItems:'center', gap:7, ...extra }),
+  primary: (extra={}) => ({ padding:'11px 18px', border:'none', borderRadius:10, background:'#1D9E75', color:'#fff', fontSize:14, fontWeight:600, display:'inline-flex', alignItems:'center', gap:7, ...extra }),
+};
+
+/* ── Settings Modal ── */
+function SettingsModal({ onClose }) {
+  const [key, setKey] = useState(localStorage.getItem(API_KEY_KEY) || '');
+  const save = () => { localStorage.setItem(API_KEY_KEY, key.trim()); onClose(); };
+  return (
+    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.55)', display:'flex', alignItems:'flex-end', justifyContent:'center', zIndex:9000, padding:16 }}
+      onClick={onClose}>
+      <div style={{ background:'#fff', borderRadius:20, padding:24, maxWidth:460, width:'100%', marginBottom:'env(safe-area-inset-bottom,0px)' }}
+        onClick={e => e.stopPropagation()}>
+        <h2 style={{ fontSize:18, fontWeight:700, marginBottom:6 }}>⚙️ Einstellungen</h2>
+        <p style={{ fontSize:13, color:'#6B7280', marginBottom:16, lineHeight:1.55 }}>
+          Für die KI-Textgenerierung brauchst du einen eigenen Anthropic API-Schlüssel.
+          Hole ihn kostenlos (mit Guthaben) auf <strong>console.anthropic.com → API Keys</strong>.
+        </p>
+        <label style={s.label}>Anthropic API Key</label>
+        <input type="password" value={key} onChange={e => setKey(e.target.value)} placeholder="sk-ant-api03-…" style={{ marginBottom:16 }} />
+        <div style={{ display:'flex', gap:8, justifyContent:'flex-end' }}>
+          <button onClick={onClose} style={s.btn()}>Abbrechen</button>
+          <button onClick={save} style={s.primary()}>💾 Speichern</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Item Card ── */
+function ItemCard({ item, onStatus, onDelete }) {
+  const [open, setOpen] = useState(false);
+  const num = String(item.number).padStart(3,'0');
+  const st  = STATUS[item.status] || STATUS.gelagert;
+  const cL  = CONDITIONS.find(c => c.value === item.condition)?.label || item.condition;
+  const profit = (parseFloat(item.sellPrice)||0) - (parseFloat(item.buyPrice)||0);
+
+  return (
+    <div style={s.card}>
+      <div onClick={() => setOpen(o=>!o)} style={{ display:'flex', alignItems:'center', gap:12, padding:'11px 14px', cursor:'pointer' }}>
+        <div style={{ width:48, height:48, borderRadius:9, overflow:'hidden', background:'#E1F5EE', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
+          {item.image
+            ? <img src={item.image} style={{ width:'100%', height:'100%', objectFit:'cover' }} alt="" />
+            : <span style={{ fontSize:11, fontWeight:700, color:'#085041' }}>#{num}</span>}
+        </div>
+        <div style={{ flex:1, minWidth:0 }}>
+          <div style={{ display:'flex', alignItems:'center', gap:7, marginBottom:3, flexWrap:'wrap' }}>
+            <span style={{ fontWeight:600, fontSize:15 }}>{item.name}</span>
+            <span style={{ fontSize:11, padding:'2px 9px', borderRadius:99, background:st.bg, color:st.c, fontWeight:600, flexShrink:0 }}>{st.label}</span>
+          </div>
+          <span style={{ fontSize:12, color:'#6B7280' }}>#{num} · {item.brand||'—'} · Gr. {item.size||'?'} · {item.sellPrice ? item.sellPrice+' €' : 'kein Preis'}</span>
+        </div>
+        <span style={{ color:'#D1D5DB', fontSize:16, flexShrink:0 }}>{open ? '▲' : '▼'}</span>
+      </div>
+
+      {open && (
+        <div style={{ borderTop:'1px solid rgba(0,0,0,0.06)', padding:'13px 14px' }}>
+          <div style={{ display:'flex', gap:12, marginBottom:12 }}>
+            {item.image && <img src={item.image} style={{ width:88, height:88, objectFit:'cover', borderRadius:9, flexShrink:0, border:'1px solid rgba(0,0,0,0.08)' }} alt="" />}
+            <div style={{ display:'grid', gridTemplateColumns:'auto 1fr', gap:'5px 14px', fontSize:13, alignContent:'start' }}>
+              {[
+                ['Nr.', `#${num}`],
+                ['Kategorie', item.category],
+                ['Zustand', cL],
+                ['Einkauf', item.buyPrice ? item.buyPrice+' €' : '—'],
+                ['Verkauf', item.sellPrice ? item.sellPrice+' €' : '—'],
+                ['Gewinn', (item.sellPrice||item.buyPrice) ? profit.toFixed(2)+' €' : '—'],
+              ].map(([k,v],i) => [
+                <span key={'k'+i} style={{ color:'#6B7280', whiteSpace:'nowrap' }}>{k}</span>,
+                <span key={'v'+i} style={{ fontWeight: k==='Gewinn'||k==='Verkauf' ? 600 : 400, color: k==='Gewinn' ? (profit>=0?'#059669':'#DC2626') : '#111827' }}>{v}</span>
+              ])}
+            </div>
+          </div>
+
+          {item.vintedText && (
+            <div style={{ marginBottom:12, background:'#F9FAFB', borderRadius:10, padding:'11px 13px', border:'1px solid rgba(0,0,0,0.07)' }}>
+              <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:7 }}>
+                <span style={{ fontSize:12, fontWeight:600, color:'#6B7280' }}>✨ Vinted-Beschreibung</span>
+                <button onClick={() => navigator.clipboard.writeText(item.vintedText)} style={s.btn({fontSize:11,padding:'3px 9px'})}>📋 Kopieren</button>
+              </div>
+              <p style={{ margin:0, fontSize:13, whiteSpace:'pre-wrap', lineHeight:1.65, color:'#374151' }}>{item.vintedText}</p>
+            </div>
+          )}
+
+          <div style={{ display:'flex', gap:6, flexWrap:'wrap', alignItems:'center', marginBottom:4 }}>
+            <span style={{ fontSize:12, color:'#6B7280' }}>Status:</span>
+            {Object.entries(STATUS).map(([k,v]) => (
+              <button key={k} onClick={() => onStatus(item.id, k)} style={{
+                fontSize:12, padding:'5px 12px', borderRadius:99, cursor:'pointer',
+                background: item.status===k ? v.bg : 'transparent',
+                color: item.status===k ? v.c : '#6B7280',
+                border: item.status===k ? `1.5px solid ${v.c}55` : '1px solid rgba(0,0,0,0.1)',
+                fontWeight: item.status===k ? 600 : 400
+              }}>{v.label}</button>
+            ))}
+            <button onClick={() => { if(confirm('Artikel löschen?')) onDelete(item.id); }}
+              style={{ marginLeft:'auto', padding:'5px 11px', border:'1px solid rgba(0,0,0,0.09)', borderRadius:8, background:'transparent', fontSize:12, color:'#9CA3AF' }}>
+              🗑 Löschen
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Main App ── */
+function App() {
+  const [items, setItems]         = useState([]);
+  const [view, setView]           = useState('dashboard');
+  const [showSettings, setShowSettings] = useState(false);
+  const [filterStatus, setFilter] = useState('all');
+  const [toast, setToast]         = useState('');
+  const [genText, setGenText]     = useState('');
+  const [generating, setGenerating] = useState(false);
+  const [form, setForm] = useState({
+    name:'', brand:'', size:'', condition:'gut',
+    category:'Damen', buyPrice:'', sellPrice:'', description:'', image:null
+  });
+
+  useEffect(() => {
+    try { const d = localStorage.getItem(STORAGE_KEY); if(d) setItems(JSON.parse(d)); } catch(_) {}
+  }, []);
+
+  const persist = items => {
+    setItems(items);
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); }
+    catch(e) { alert('Speicherfehler (Speicher voll?): '+e.message); }
+  };
+
+  const showToast = msg => { setToast(msg); setTimeout(() => setToast(''), 3000); };
+
+  const nextNum = () => items.reduce((m,i) => Math.max(m, i.number||0), 0) + 1;
+
+  const handleImage = e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const max = 500;
+        let [w,h] = [img.width, img.height];
+        if (w > max) { h = Math.round(h*max/w); w = max; }
+        if (h > max) { w = Math.round(w*max/h); h = max; }
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0,0, w,h);
+        setForm(f => ({...f, image: canvas.toDataURL('image/jpeg', 0.76)}));
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const generateText = async () => {
+    const apiKey = localStorage.getItem(API_KEY_KEY);
+    if (!apiKey) { setShowSettings(true); return; }
+    if (!form.name && !form.description) return;
+    setGenerating(true);
+    const cL = CONDITIONS.find(c => c.value===form.condition)?.label || form.condition;
+    try {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-allow-browser': 'true'
+        },
+        body: JSON.stringify({
+          model: 'claude-sonnet-4-20250514',
+          max_tokens: 600,
+          messages: [{ role:'user', content:
+            `Du bist ein Vinted-Verkaufsexperte. Schreibe einen kurzen, ansprechenden Vinted-Verkaufstext auf Deutsch.\n\nArtikelinfo:\n- Name: ${form.name||'—'}\n- Marke: ${form.brand||'—'}\n- Größe: ${form.size||'—'}\n- Zustand: ${cL}\n- Kategorie: ${form.category}\n- Meine Beschreibung: ${form.description||'—'}\n\nAnforderungen:\n- Max. 120 Wörter\n- Beginne mit einer Zeile mit passendem Emoji\n- Kurze Zustandsbeschreibung\n- Versandhinweis (Vinted-Versand verfügbar)\n- Freundlicher Call-to-Action\n- Keinen Preis nennen\n\nNur den fertigen Text, keine Erklärungen.`
+          }]
+        })
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error.message);
+      setGenText(data.content?.map(c=>c.text||'').join('') || '');
+    } catch(e) {
+      setGenText('Fehler: '+e.message);
+    }
+    setGenerating(false);
+  };
+
+  const addItem = () => {
+    if (!form.name) return;
+    const number = nextNum();
+    persist([...items, { id:Date.now().toString(), number, ...form, vintedText:genText, status:'gelagert', createdAt:new Date().toISOString() }]);
+    setForm({name:'',brand:'',size:'',condition:'gut',category:'Damen',buyPrice:'',sellPrice:'',description:'',image:null});
+    setGenText('');
+    showToast(`✓ Artikel #${String(number).padStart(3,'0')} eingelagert`);
+    setView('inventory');
+  };
+
+  const resetForm = () => {
+    setForm({name:'',brand:'',size:'',condition:'gut',category:'Damen',buyPrice:'',sellPrice:'',description:'',image:null});
+    setGenText('');
+  };
+
+  const exportCSV = () => {
+    const hdr = ['Nr.','Name','Marke','Größe','Zustand','Einkauf(€)','Verkauf(€)','Gewinn(€)','Status','Datum'];
+    const rows = items.map(i => [
+      String(i.number).padStart(3,'0'), i.name, i.brand||'', i.size||'',
+      CONDITIONS.find(c=>c.value===i.condition)?.label||i.condition,
+      i.buyPrice||'', i.sellPrice||'',
+      (i.sellPrice||i.buyPrice)?((parseFloat(i.sellPrice)||0)-(parseFloat(i.buyPrice)||0)).toFixed(2):'',
+      STATUS[i.status]?.label||i.status,
+      new Date(i.createdAt).toLocaleDateString('de-DE')
+    ]);
+    const csv = [hdr,...rows].map(r=>r.map(c=>`"${String(c||'').replace(/"/g,'""')}"`).join(';')).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));
+    a.download = `vinted_${new Date().toISOString().slice(0,10)}.csv`;
+    a.click();
+  };
+
+  const soldFn = i => ['verkauft','versendet'].includes(i.status);
+  const umsatz = items.filter(soldFn).reduce((s,i)=>s+(parseFloat(i.sellPrice)||0),0);
+  const kosten = items.filter(soldFn).reduce((s,i)=>s+(parseFloat(i.buyPrice)||0),0);
+  const filtered = filterStatus==='all' ? items : items.filter(i=>i.status===filterStatus);
+
+  const TABS = [
+    {id:'dashboard',label:'Dashboard',icon:'📊'},
+    {id:'add',      label:'Hinzufügen',icon:'➕'},
+    {id:'inventory',label:'Lager',     icon:'📦'},
+    {id:'sold',     label:'Verkauft',  icon:'✅'},
+  ];
+
+  return (
+    <div style={{ minHeight:'100vh', display:'flex', flexDirection:'column', maxWidth:560, margin:'0 auto' }}>
+
+      {/* Header */}
+      <div style={{
+        background:'#1D9E75', color:'#fff',
+        padding:`max(14px,env(safe-area-inset-top)) 16px 12px`,
+        display:'flex', alignItems:'center', gap:12,
+        position:'sticky', top:0, zIndex:100
+      }}>
+        <div style={{ width:36,height:36,borderRadius:9,background:'rgba(255,255,255,0.18)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:20 }}>👔</div>
+        <div style={{ flex:1 }}>
+          <div style={{ fontWeight:700, fontSize:17 }}>Vinted Lager</div>
+          <div style={{ fontSize:12, opacity:0.8 }}>{items.length} Artikel im Lager</div>
+        </div>
+        {toast && <span style={{ fontSize:12, background:'rgba(255,255,255,0.2)', padding:'4px 11px', borderRadius:99 }}>{toast}</span>}
+        <button onClick={() => setShowSettings(true)} style={{
+          width:36, height:36, borderRadius:9, background:'rgba(255,255,255,0.18)',
+          border:'none', color:'#fff', fontSize:18, display:'flex', alignItems:'center', justifyContent:'center'
+        }}>⚙️</button>
+      </div>
+
+      {/* Page content */}
+      <div style={{ flex:1, padding:16, paddingBottom:20 }}>
+
+        {/* ── DASHBOARD ── */}
+        {view==='dashboard' && <>
+          <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10, marginBottom:10 }}>
+            {[
+              {label:'Artikel gesamt', value:items.length,                              icon:'📦', bg:'#EBF4FD', c:'#1D4ED8'},
+              {label:'Gelagert',       value:items.filter(i=>i.status==='gelagert').length, icon:'🗃️', bg:'#EBF4FD', c:'#1D4ED8'},
+              {label:'Gelistet',       value:items.filter(i=>i.status==='gelistet').length, icon:'🌐', bg:'#FEF3C7', c:'#92400E'},
+              {label:'Verkauft',       value:items.filter(soldFn).length,               icon:'✅', bg:'#D1FAE5', c:'#064E3B'},
+            ].map(s => (
+              <div key={s.label} style={{ background:s.bg, borderRadius:14, padding:'14px 16px' }}>
+                <div style={{ fontSize:24, marginBottom:6 }}>{s.icon}</div>
+                <div style={{ fontSize:28, fontWeight:700, color:s.c, lineHeight:1 }}>{s.value}</div>
+                <div style={{ fontSize:12, color:'#6B7280', marginTop:4 }}>{s.label}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10, marginBottom:20 }}>
+            <div style={{ background:'#fff', borderRadius:14, padding:'14px 16px', border:'1px solid rgba(0,0,0,0.07)' }}>
+              <div style={{ fontSize:12, color:'#6B7280', marginBottom:5 }}>Umsatz</div>
+              <div style={{ fontSize:24, fontWeight:700 }}>{umsatz.toFixed(2)} €</div>
+            </div>
+            <div style={{ background:'#fff', borderRadius:14, padding:'14px 16px', border:'1px solid rgba(0,0,0,0.07)' }}>
+              <div style={{ fontSize:12, color:'#6B7280', marginBottom:5 }}>Gewinn (netto)</div>
+              <div style={{ fontSize:24, fontWeight:700, color:(umsatz-kosten)>=0?'#059669':'#DC2626' }}>{(umsatz-kosten).toFixed(2)} €</div>
+            </div>
+          </div>
+          {items.length===0
+            ? <div style={{ textAlign:'center', padding:'50px 20px', color:'#9CA3AF' }}>
+                <div style={{ fontSize:52, marginBottom:14 }}>📦</div>
+                <p style={{ marginBottom:18, fontSize:15 }}>Noch keine Artikel im Lager.</p>
+                <button onClick={()=>setView('add')} style={s.primary()}>➕ Ersten Artikel hinzufügen</button>
+              </div>
+            : <>
+                <h3 style={{ fontSize:15, fontWeight:700, marginBottom:10 }}>Zuletzt hinzugefügt</h3>
+                {[...items].reverse().slice(0,4).map(item => (
+                  <ItemCard key={item.id} item={item}
+                    onStatus={(id,st)=>{ const u=items.map(i=>i.id===id?{...i,status:st}:i); persist(u); }}
+                    onDelete={id=>persist(items.filter(i=>i.id!==id))} />
+                ))}
+                {items.length>4 && <button onClick={()=>setView('inventory')} style={{...s.btn(),width:'100%',justifyContent:'center',marginTop:4}}>Alle {items.length} Artikel anzeigen →</button>}
+              </>
+          }
+        </>}
+
+        {/* ── HINZUFÜGEN ── */}
+        {view==='add' && <>
+          <h2 style={{ fontSize:20, fontWeight:700, marginBottom:18 }}>Neuen Artikel einlagern</h2>
+
+          {/* Foto */}
+          <div style={{ marginBottom:18 }}>
+            <label style={s.label}>Foto</label>
+            <div style={{ display:'flex', gap:14, alignItems:'flex-start' }}>
+              <div style={{
+                width:90, height:90, borderRadius:11, overflow:'hidden',
+                border: form.image ? '1px solid rgba(0,0,0,0.1)' : '2px dashed rgba(0,0,0,0.18)',
+                display:'flex', alignItems:'center', justifyContent:'center',
+                background:'#F9FAFB', flexShrink:0
+              }}>
+                {form.image ? <img src={form.image} style={{width:'100%',height:'100%',objectFit:'cover'}} alt="" /> : <span style={{fontSize:30}}>📷</span>}
+              </div>
+              <div>
+                <label style={{
+                  display:'inline-flex', alignItems:'center', gap:7,
+                  padding:'10px 15px', border:'1.5px solid rgba(0,0,0,0.13)',
+                  borderRadius:10, cursor:'pointer', fontSize:14,
+                  background:'#fff', color:'#374151', fontWeight:500
+                }}>
+                  📤 Hochladen
+                  <input type="file" accept="image/*" onChange={handleImage} style={{display:'none'}} />
+                </label>
+                {form.image && <button onClick={()=>setForm(f=>({...f,image:null}))} style={{display:'block',marginTop:8,fontSize:12,padding:'5px 11px',border:'1px solid rgba(0,0,0,0.1)',borderRadius:7,background:'transparent',color:'#6B7280'}}>Entfernen</button>}
+              </div>
+            </div>
+          </div>
+
+          {/* Felder */}
+          <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12, marginBottom:18 }}>
+            <div style={{ gridColumn:'span 2' }}>
+              <label style={s.label}>Artikelname *</label>
+              <input value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} placeholder="z.B. Slim-Fit Jeans blau" />
+            </div>
+            <div>
+              <label style={s.label}>Marke</label>
+              <input value={form.brand} onChange={e=>setForm(f=>({...f,brand:e.target.value}))} placeholder="z.B. Zara, H&M" />
+            </div>
+            <div>
+              <label style={s.label}>Größe</label>
+              <input value={form.size} onChange={e=>setForm(f=>({...f,size:e.target.value}))} placeholder="z.B. M, 38, 42" />
+            </div>
+            <div>
+              <label style={s.label}>Kategorie</label>
+              <select value={form.category} onChange={e=>setForm(f=>({...f,category:e.target.value}))}>
+                {CATEGORIES.map(c=><option key={c}>{c}</option>)}
+              </select>
+            </div>
+            <div>
+              <label style={s.label}>Zustand</label>
+              <select value={form.condition} onChange={e=>setForm(f=>({...f,condition:e.target.value}))}>
+                {CONDITIONS.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label style={s.label}>Einkaufspreis (€)</label>
+              <input type="number" min="0" step="0.01" value={form.buyPrice} onChange={e=>setForm(f=>({...f,buyPrice:e.target.value}))} placeholder="0.00" />
+            </div>
+            <div>
+              <label style={s.label}>Verkaufspreis (€)</label>
+              <input type="number" min="0" step="0.01" value={form.sellPrice} onChange={e=>setForm(f=>({...f,sellPrice:e.target.value}))} placeholder="0.00" />
+            </div>
+          </div>
+
+          <div style={{ marginBottom:14 }}>
+            <label style={s.label}>Kurzbeschreibung (für KI-Text)</label>
+            <textarea value={form.description} onChange={e=>setForm(f=>({...f,description:e.target.value}))}
+              placeholder="Farbe, Material, Besonderheiten, eventuelle Mängel…"
+              style={{ minHeight:72 }} />
+          </div>
+
+          <button onClick={generateText} disabled={generating||(!form.name&&!form.description)} style={{
+            ...s.btn(), background:'#E1F5EE', color:'#085041',
+            border:'1.5px solid #5DCAA5', fontWeight:600,
+            width:'100%', justifyContent:'center', marginBottom:16
+          }}>
+            {generating ? '⏳ Generiere Text…' : '✨ Vinted-Text automatisch generieren'}
+          </button>
+
+          {genText && (
+            <div style={{ marginBottom:16, background:'#F9FAFB', borderRadius:12, padding:'13px 15px', border:'1px solid rgba(0,0,0,0.08)' }}>
+              <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:9 }}>
+                <span style={{ fontSize:13, fontWeight:700 }}>✨ Generierter Text</span>
+                <div style={{ display:'flex', gap:7 }}>
+                  <button onClick={generateText} style={s.btn({fontSize:12,padding:'4px 9px'})}>🔄 Neu</button>
+                  <button onClick={()=>navigator.clipboard.writeText(genText)} style={s.btn({fontSize:12,padding:'4px 9px'})}>📋 Kopieren</button>
+                </div>
+              </div>
+              <p style={{ margin:0, fontSize:13, whiteSpace:'pre-wrap', lineHeight:1.65, color:'#374151' }}>{genText}</p>
+            </div>
+          )}
+
+          <div style={{ display:'flex', gap:9 }}>
+            <button onClick={addItem} disabled={!form.name} style={s.primary({flex:1,justifyContent:'center',opacity:form.name?1:0.45})}>
+              📦 Einlagern
+            </button>
+            <button onClick={resetForm} style={s.btn()}>↺ Reset</button>
+          </div>
+        </>}
+
+        {/* ── LAGER ── */}
+        {view==='inventory' && <>
+          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16, flexWrap:'wrap', gap:8 }}>
+            <h2 style={{ fontSize:20, fontWeight:700 }}>Lager ({filtered.length})</h2>
+            <div style={{ display:'flex', gap:8 }}>
+              <select value={filterStatus} onChange={e=>setFilter(e.target.value)} style={{ width:'auto', fontSize:13, padding:'7px 32px 7px 10px' }}>
+                <option value="all">Alle Status</option>
+                {Object.entries(STATUS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}
+              </select>
+              <button onClick={exportCSV} style={s.btn({fontSize:13,padding:'7px 12px'})}>⬇️ CSV</button>
+            </div>
+          </div>
+          {filtered.length===0
+            ? <div style={{ textAlign:'center', padding:'40px 20px', color:'#9CA3AF' }}>
+                <p>Keine Artikel.</p>
+                <button onClick={()=>setView('add')} style={{...s.primary(),marginTop:12}}>Hinzufügen</button>
+              </div>
+            : [...filtered].reverse().map(item => (
+                <ItemCard key={item.id} item={item}
+                  onStatus={(id,st)=>persist(items.map(i=>i.id===id?{...i,status:st}:i))}
+                  onDelete={id=>persist(items.filter(i=>i.id!==id))} />
+              ))
+          }
+        </>}
+
+        {/* ── VERKAUFT ── */}
+        {view==='sold' && <>
+          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16 }}>
+            <h2 style={{ fontSize:20, fontWeight:700 }}>Verkauft</h2>
+            <span style={{ fontSize:13, background:'#D1FAE5', color:'#065F46', padding:'5px 13px', borderRadius:99, fontWeight:600 }}>
+              {umsatz.toFixed(2)} € Umsatz
+            </span>
+          </div>
+          {items.filter(soldFn).length===0
+            ? <div style={{ textAlign:'center', padding:'50px 20px', color:'#9CA3AF' }}>
+                <div style={{ fontSize:48, marginBottom:12 }}>✅</div>
+                <p>Noch keine verkauften Artikel.</p>
+              </div>
+            : [...items.filter(soldFn)].reverse().map(item => (
+                <ItemCard key={item.id} item={item}
+                  onStatus={(id,st)=>persist(items.map(i=>i.id===id?{...i,status:st}:i))}
+                  onDelete={id=>persist(items.filter(i=>i.id!==id))} />
+              ))
+          }
+        </>}
+
+      </div>
+
+      {/* Bottom Nav */}
+      <div style={{
+        background:'#fff', borderTop:'1px solid rgba(0,0,0,0.08)',
+        display:'flex', position:'sticky', bottom:0,
+        paddingBottom:'max(8px, env(safe-area-inset-bottom))'
+      }}>
+        {TABS.map(tab => (
+          <button key={tab.id} onClick={()=>setView(tab.id)} style={{
+            flex:1, border:'none', background:'transparent',
+            padding:'10px 4px 6px', cursor:'pointer',
+            display:'flex', flexDirection:'column', alignItems:'center', gap:3
+          }}>
+            <span style={{ fontSize:21 }}>{tab.icon}</span>
+            <span style={{ fontSize:10, fontWeight:600, color: view===tab.id?'#1D9E75':'#9CA3AF' }}>{tab.label}</span>
+            {view===tab.id && <div style={{ width:20, height:2.5, background:'#1D9E75', borderRadius:2 }} />}
+          </button>
+        ))}
+      </div>
+
+      {showSettings && <SettingsModal onClose={()=>setShowSettings(false)} />}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js')
+      .then(r => console.log('SW aktiv:', r.scope))
+      .catch(e => console.warn('SW Fehler:', e));
+  });
+}
+</script>
+</body>
+</html>
